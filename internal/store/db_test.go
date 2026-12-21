@@ -11,7 +11,7 @@ func TestRebindLeavesSQLiteUntouched(t *testing.T) {
 }
 
 func TestRebindConvertsPlaceholdersForPostgres(t *testing.T) {
-	db := &DB{driver: "postgres"}
+	db := newDB("pgx", nil)
 	got := db.rebind(`SELECT * FROM users WHERE id = ? AND name = ?`)
 	want := `SELECT * FROM users WHERE id = $1 AND name = $2`
 	if got != want {
@@ -20,7 +20,7 @@ func TestRebindConvertsPlaceholdersForPostgres(t *testing.T) {
 }
 
 func TestRebindHandlesNoPlaceholders(t *testing.T) {
-	db := &DB{driver: "postgres"}
+	db := newDB("pgx", nil)
 	query := `SELECT COUNT(*) FROM users`
 	if got := db.rebind(query); got != query {
 		t.Fatalf("rebind with no placeholders = %q, want unchanged %q", got, query)
@@ -28,7 +28,7 @@ func TestRebindHandlesNoPlaceholders(t *testing.T) {
 }
 
 func TestTxRebindMatchesDBRebind(t *testing.T) {
-	tx := &Tx{driver: "postgres"}
+	tx := &Tx{driver: "pgx"}
 	got := tx.rebind(`UPDATE t SET a = ? WHERE b = ? AND c = ?`)
 	want := `UPDATE t SET a = $1 WHERE b = $2 AND c = $3`
 	if got != want {
@@ -40,7 +40,7 @@ func TestTxRebindMatchesDBRebind(t *testing.T) {
 // "?"/"?|"/"?&" operators) must not be treated as a placeholder — only the
 // real one outside the string should be renumbered.
 func TestRebindIgnoresPlaceholdersInsideStringLiterals(t *testing.T) {
-	db := &DB{driver: "postgres"}
+	db := newDB("pgx", nil)
 	got := db.rebind(`SELECT * FROM t WHERE name LIKE '%?%' AND id = ?`)
 	want := `SELECT * FROM t WHERE name LIKE '%?%' AND id = $1`
 	if got != want {

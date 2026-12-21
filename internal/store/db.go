@@ -21,7 +21,7 @@ func newDB(driver string, sqlDB *sql.DB) *DB {
 }
 
 func (d *DB) rebind(query string) string {
-	if d.driver != "postgres" {
+	if d.driver != "pgx" {
 		return query
 	}
 	return rebindPostgres(query)
@@ -94,7 +94,7 @@ type Tx struct {
 }
 
 func (t *Tx) rebind(query string) string {
-	if t.driver != "postgres" {
+	if t.driver != "pgx" {
 		return query
 	}
 	return rebindPostgres(query)
