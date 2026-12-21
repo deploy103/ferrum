@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query"
 import { createContext, type ReactNode, useContext, useEffect } from "react"
-import { api, preferencesKey } from "./api"
+import { getPreferences, preferencesKey } from "./api"
 import { useAuth } from "./auth"
 
 export type Language = "en" | "ko"
@@ -11,10 +11,13 @@ function korean(_english: string, korean: string) { return korean }
 const LocaleContext = createContext<{
   language: Language
   loading: boolean
+  loadError: boolean
+  retry?: () => void
   t: (english: string, korean: string) => string
 }>({
   language: "en",
   loading: false,
+  loadError: false,
   t: english,
 })
 
@@ -22,18 +25,25 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth()
   const prefs = useQuery({
     queryKey: preferencesKey(user?.id),
-    queryFn: ({ signal }) => api.get<{ language?: Language }>("/auth/me/preferences", { signal }),
+    queryFn: getPreferences<{ language?: Language }>,
     enabled: !!user,
     staleTime: 60_000,
   })
-  const language = user && prefs.data?.language === "ko" ? "ko" : "en"
+  const savedLanguage = user ? prefs.data?.language : undefined
+  const language = savedLanguage ?? "en"
 
   useEffect(() => {
     document.documentElement.lang = language
   }, [language])
 
   return (
-    <LocaleContext.Provider value={{ language, loading: prefs.isLoading, t: language === "ko" ? korean : english }}>
+    <LocaleContext.Provider value={{
+      language,
+      loading: !savedLanguage && !prefs.isError,
+      loadError: !savedLanguage && prefs.isError,
+      retry: () => { void prefs.refetch() },
+      t: language === "ko" ? korean : english,
+    }}>
       {children}
     </LocaleContext.Provider>
   )

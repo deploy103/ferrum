@@ -106,8 +106,22 @@ func (prefs *userPreferences) scan(row *sql.Row) error {
 	return nil
 }
 
+// A browser tab can retain the previous account in memory after another tab
+// changes the shared session cookie. The header asserts identity; it cannot
+// select which account the authenticated session may read or write.
+func checkPreferencesAccount(w http.ResponseWriter, r *http.Request, userID string) bool {
+	if expected := r.Header.Get("X-Ferrum-Preference-Account"); expected != "" && expected != userID {
+		writeErrorMsg(w, http.StatusConflict, "preferences account changed")
+		return false
+	}
+	return true
+}
+
 func (s *Server) getPreferences(w http.ResponseWriter, r *http.Request) {
 	u := userFromContext(r)
+	if !checkPreferencesAccount(w, r, u.ID) {
+		return
+	}
 	prefs, err := s.defaultUserPreferences(r)
 	if err != nil {
 		s.writeError(w, http.StatusInternalServerError, err)
@@ -142,6 +156,9 @@ type preferencesPatch struct {
 
 func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 	u := userFromContext(r)
+	if !checkPreferencesAccount(w, r, u.ID) {
+		return
+	}
 	var patch preferencesPatch
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
 		writeErrorMsg(w, http.StatusBadRequest, "expected a JSON object")

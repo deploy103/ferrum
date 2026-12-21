@@ -10,10 +10,9 @@ export class ApiError extends Error {
   }
 }
 
-// Handlers registered via onUnauthorized fire when any API call comes back
-// 401 — the auth layer uses this to reset its cache so expired sessions
-// land on the login page instead of a wall of per-page error states.
-type UnauthorizedHandler = () => void
+// A 401 normally resets auth. Account-bound preferences failures carry the
+// expected account so auth can recheck the session before resetting it.
+type UnauthorizedHandler = (expectedAccount?: string) => void
 const unauthorizedHandlers = new Set<UnauthorizedHandler>()
 
 export function onUnauthorized(handler: UnauthorizedHandler): () => void {
@@ -41,13 +40,14 @@ export function onErrorCode(handler: ErrorCodeHandler): () => void {
   return () => errorCodeHandlers.delete(handler)
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, expectedAccount?: string): Promise<T> {
   const res = await fetch(`/api/v1${path}`, {
     ...init,
     credentials: "include",
     headers: {
       ...(init?.body ? { "Content-Type": "application/json" } : {}),
       ...init?.headers,
+      ...(expectedAccount ? { "X-Ferrum-Preference-Account": expectedAccount } : {}),
     },
   })
 
@@ -57,8 +57,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const data = isJson ? await res.json().catch(() => undefined) : undefined
 
   if (!res.ok) {
-    if (res.status === 401) {
-      for (const handler of unauthorizedHandlers) handler()
+    if (res.status === 401 || (expectedAccount && res.status === 409)) {
+      for (const handler of unauthorizedHandlers) handler(expectedAccount)
     }
     if (data?.code) {
       for (const handler of errorCodeHandlers) handler(data.code)
@@ -87,6 +87,14 @@ export const api = {
 
 // Account-specific preferences must not be retained in the auth cache on logout.
 export const preferencesKey = (userId?: string) => ["preferences", userId] as const
+
+export function getPreferences<T>({ queryKey: [, userId], signal }: { queryKey: ReturnType<typeof preferencesKey>; signal: AbortSignal }) {
+  return request<T>("/auth/me/preferences", { signal }, userId)
+}
+
+export function saveLanguage<T>(userId: string, language: string) {
+  return request<T>("/auth/me/preferences", { method: "PUT", body: JSON.stringify({ language }) }, userId)
+}
 
 // --- Domain types (mirrors internal/auth, internal/pve, internal/api on the backend) ---
 

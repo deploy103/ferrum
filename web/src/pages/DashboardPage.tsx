@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { PageHeader } from "@/components/ui/page-header"
 import { Skeleton } from "@/components/ui/skeleton"
-import { api, ApiError, preferencesKey } from "@/lib/api"
+import { api, ApiError, getPreferences, preferencesKey } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { useConnections } from "@/lib/fleet"
 import { cn } from "@/lib/utils"
@@ -132,7 +132,7 @@ export function DashboardPage() {
   // this doesn't cost a second network round trip in the common case.
   const prefsQuery = useQuery({
     queryKey: preferencesKey(user?.id),
-    queryFn: ({ signal }) => api.get<{ activeDashboardId?: string }>("/auth/me/preferences", { signal }),
+    queryFn: getPreferences<{ activeDashboardId?: string }>,
     staleTime: 60_000,
   })
 

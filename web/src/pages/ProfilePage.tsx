@@ -16,20 +16,22 @@ import { PageHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
-import { api, ApiError, preferencesKey } from "@/lib/api"
+import { api, ApiError, getPreferences, preferencesKey, saveLanguage, type User } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { copyText } from "@/lib/clipboard"
 import { type Language, useLocale } from "@/lib/i18n"
 
 function LanguageCard() {
   const { user } = useAuth()
-  const { language, loading, t } = useLocale()
+  const { language, loading, loadError, retry, t } = useLocale()
   const queryClient = useQueryClient()
-  const queryKey = preferencesKey(user?.id)
   const save = useMutation({
-    mutationFn: (language: Language) => api.put<{ language: Language }>("/auth/me/preferences", { language }),
-    onSuccess: async (data) => {
+    mutationFn: ({ userId, language }: { userId: string; language: Language }) =>
+      saveLanguage<{ language: Language }>(userId, language),
+    onSuccess: async (data, { userId }) => {
+      const queryKey = preferencesKey(userId)
       await queryClient.cancelQueries({ queryKey })
+      if (queryClient.getQueryData<User>(["auth", "me"])?.id !== userId) return
       queryClient.setQueryData<{ language: Language }>(queryKey, (old) =>
         old ? { ...old, language: data.language } : data,
       )
@@ -45,17 +47,30 @@ function LanguageCard() {
         <CardDescription>{t("Choose the language Ferrum uses for your account.", "내 계정에서 사용할 Ferrum 표시 언어를 선택하세요.")}</CardDescription>
       </CardHeader>
       <CardContent className="max-w-xs space-y-1.5">
-        <Label htmlFor="display-language">{t("Display language", "표시 언어")}</Label>
-        <Select value={language} disabled={loading || save.isPending} onValueChange={(value) => {
-          if (value === "en" || value === "ko") save.mutate(value)
-        }}>
-          <SelectTrigger id="display-language"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="en"><span lang="en">English</span></SelectItem>
-            <SelectItem value="ko"><span lang="ko">한국어</span></SelectItem>
-          </SelectContent>
-        </Select>
-        <FormError message={save.isError ? t("Could not save the language. Try again.", "언어 설정을 저장하지 못했습니다. 다시 시도하세요.") : null} />
+        {loading ? (
+          <Skeleton className="h-9 w-full" aria-busy="true" />
+        ) : loadError ? (
+          <>
+            <FormError message={t("Could not load the language preference.", "언어 설정을 불러오지 못했습니다.")} />
+            <Button size="sm" variant="secondary" onClick={retry}>
+              {t("Retry language preference", "언어 설정 다시 불러오기")}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Label htmlFor="display-language">{t("Display language", "표시 언어")}</Label>
+            <Select value={language} disabled={save.isPending} onValueChange={(value) => {
+              if (user && (value === "en" || value === "ko")) save.mutate({ userId: user.id, language: value })
+            }}>
+              <SelectTrigger id="display-language"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="en"><span lang="en">English</span></SelectItem>
+                <SelectItem value="ko"><span lang="ko">한국어</span></SelectItem>
+              </SelectContent>
+            </Select>
+            <FormError message={save.isError ? t("Could not save the language. Try again.", "언어 설정을 저장하지 못했습니다. 다시 시도하세요.") : null} />
+          </>
+        )}
       </CardContent>
     </Card>
   )
@@ -101,7 +116,7 @@ function PersonalPreferencesCard() {
   const { t } = useLocale()
   const query = useQuery({
     queryKey: preferencesKey(user?.id),
-    queryFn: ({ signal }) => api.get<PersonalPreferences>("/auth/me/preferences", { signal }),
+    queryFn: getPreferences<PersonalPreferences>,
   })
 
   return (
@@ -249,7 +264,7 @@ export function ProfilePage() {
         icon={UserRound}
       />
 
-      <LanguageCard />
+      <LanguageCard key={user?.id} />
       <AppearanceCard />
       <PersonalPreferencesCard />
 

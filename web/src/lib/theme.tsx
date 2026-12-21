@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { api, ApiError, preferencesKey } from "@/lib/api"
+import { api, ApiError, getPreferences, preferencesKey } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 
 /**
@@ -152,32 +152,29 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // (and after any sign-in) and adopt it when it differs from the cache.
   const prefsQuery = useQuery({
     queryKey: preferencesKey(user?.id),
-    queryFn: ({ signal }) => api.get<{ theme: ThemePreference; accent: Accent; look?: Look; density?: Density }>("/auth/me/preferences", { signal }),
+    queryFn: getPreferences<{ theme: ThemePreference; accent: Accent; look?: Look; density?: Density }>,
     enabled: !!user,
     staleTime: 60_000,
   })
+  const { theme: server, accent: serverAccent, look: serverLook, density: serverDensity } = prefsQuery.data ?? {}
   useEffect(() => {
-    const server = prefsQuery.data?.theme
     if (server && (server === "light" || server === "dark" || server === "system") && server !== themeRef.current) {
       setThemeState(server)
       writeStored(THEME_KEY, server)
     }
-    const serverAccent = prefsQuery.data?.accent
     if (serverAccent && KNOWN_ACCENTS.includes(serverAccent) && serverAccent !== accentRef.current) {
       setAccentState(serverAccent)
       writeStored(ACCENT_KEY, serverAccent)
     }
-    const serverLook = prefsQuery.data?.look
     if (serverLook && KNOWN_LOOKS.includes(serverLook) && serverLook !== lookRef.current) {
       setLookState(serverLook)
       writeStored(LOOK_KEY, serverLook)
     }
-    const serverDensity = prefsQuery.data?.density
     if (serverDensity && (serverDensity === "comfortable" || serverDensity === "compact") && serverDensity !== densityRef.current) {
       setDensityState(serverDensity)
       writeStored(DENSITY_KEY, serverDensity)
     }
-  }, [prefsQuery.data])
+  }, [user?.id, server, serverAccent, serverLook, serverDensity])
 
   const [osDark, setOsDark] = useState(() => osDarkQuery().matches)
   useEffect(() => {

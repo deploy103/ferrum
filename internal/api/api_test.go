@@ -391,6 +391,23 @@ func TestPreferencesLanguage(t *testing.T) {
 	wantAdmin["language"] = "ko"
 	expect(e.do(t, http.MethodPut, path, map[string]any{"language": "ko"}, admin), wantAdmin)
 	expect(e.get(t, path, admin), wantAdmin)
+	// A stale tab's expected account must not let the new cookie read or
+	// change the wrong account's preferences.
+	adminID := decode[struct{ ID string }](t, e.get(t, "/api/v1/auth/me", admin)).ID
+	if adminID == "" {
+		t.Fatal("missing admin ID")
+	}
+	for _, method := range []string{http.MethodGet, http.MethodPut} {
+		req := httptest.NewRequest(method, path, bytes.NewBufferString(`{"language":"ko"}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Ferrum-Preference-Account", adminID)
+		req.AddCookie(bob)
+		rec := httptest.NewRecorder()
+		e.router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusConflict {
+			t.Errorf("%s with mismatched account = %d, want 409", method, rec.Code)
+		}
+	}
 	expect(e.get(t, path, bob), map[string]any{"language": "en"})
 
 	wantAdmin["theme"] = "light"

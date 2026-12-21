@@ -60,8 +60,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // initial /auth/me probe); reacting to that would loop forever.
   useEffect(
     () =>
-      onUnauthorized(() => {
-        if (queryClient.getQueryData<User>(["auth", "me"])) {
+      onUnauthorized((expectedAccount) => {
+        const user = queryClient.getQueryData<User>(["auth", "me"])
+        if (expectedAccount) {
+          // The cookie may have changed since this request started. Let a
+          // fresh /auth/me decide instead of signing out a new account.
+          if (user?.id === expectedAccount) void queryClient.invalidateQueries({ queryKey: ["auth", "me"] })
+        } else if (user) {
           signOut()
         }
       }),
