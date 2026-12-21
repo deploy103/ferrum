@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { api, ApiError } from "@/lib/api"
+import { api, ApiError, preferencesKey } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 
 /**
@@ -151,8 +151,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // The authoritative copy lives in the database — pull it once per session
   // (and after any sign-in) and adopt it when it differs from the cache.
   const prefsQuery = useQuery({
-    queryKey: ["auth", "preferences"],
-    queryFn: () => api.get<{ theme: ThemePreference; accent: Accent; look?: Look; density?: Density }>("/auth/me/preferences"),
+    queryKey: preferencesKey(user?.id),
+    queryFn: ({ signal }) => api.get<{ theme: ThemePreference; accent: Accent; look?: Look; density?: Density }>("/auth/me/preferences", { signal }),
     enabled: !!user,
     staleTime: 60_000,
   })

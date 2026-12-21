@@ -26,7 +26,8 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { PageHeader } from "@/components/ui/page-header"
 import { Skeleton } from "@/components/ui/skeleton"
-import { api, ApiError } from "@/lib/api"
+import { api, ApiError, preferencesKey } from "@/lib/api"
+import { useAuth } from "@/lib/auth"
 import { useConnections } from "@/lib/fleet"
 import { cn } from "@/lib/utils"
 import {
@@ -114,6 +115,7 @@ function NameDashboardDialog({
 }
 
 export function DashboardPage() {
+  const { user } = useAuth()
   const queryClient = useQueryClient()
   const confirm = useConfirm()
   const { width, containerRef, mounted } = useContainerWidth()
@@ -129,8 +131,8 @@ export function DashboardPage() {
   // Shares the query-cache entry ThemeProvider already populates (same key) —
   // this doesn't cost a second network round trip in the common case.
   const prefsQuery = useQuery({
-    queryKey: ["auth", "preferences"],
-    queryFn: () => api.get<{ activeDashboardId?: string }>("/auth/me/preferences"),
+    queryKey: preferencesKey(user?.id),
+    queryFn: ({ signal }) => api.get<{ activeDashboardId?: string }>("/auth/me/preferences", { signal }),
     staleTime: 60_000,
   })
 
@@ -221,7 +223,7 @@ export function DashboardPage() {
     setEditing(false)
     setActiveId(id)
     api.put("/auth/me/preferences", { activeDashboardId: id }).catch((err) => console.warn("failed to save active dashboard preference", err))
-    queryClient.setQueryData<{ activeDashboardId?: string } | undefined>(["auth", "preferences"], (old) =>
+    queryClient.setQueryData<{ activeDashboardId?: string } | undefined>(preferencesKey(user?.id), (old) =>
       old ? { ...old, activeDashboardId: id } : old,
     )
   }

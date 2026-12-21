@@ -1,5 +1,6 @@
 import { Check, ChevronDown, ListFilter } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { useLocale } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 /**
@@ -34,6 +35,7 @@ interface MultiSelectProps {
 }
 
 export function MultiSelect({ options, selected, onChange, allLabel, label, className, showFilterIcon = true }: MultiSelectProps) {
+  const { t } = useLocale()
   const all = selected.length === 0 || selected.length === options.length
   let summary: string
   if (all) {
@@ -41,7 +43,7 @@ export function MultiSelect({ options, selected, onChange, allLabel, label, clas
   } else if (selected.length === 1) {
     summary = options.find((o) => o.value === selected[0])?.label ?? allLabel
   } else {
-    summary = `${selected.length} selected`
+    summary = t(`${selected.length} selected`, `${selected.length}개 선택됨`)
   }
 
   const toggle = (value: string) => {
@@ -78,7 +80,7 @@ export function MultiSelect({ options, selected, onChange, allLabel, label, clas
           }}
           className={cn("justify-between", selected.length === 0 && "bg-[var(--bg-muted)]")}
         >
-          All
+          {t("All", "전체")}
           {selected.length === 0 && <Check className="h-3.5 w-3.5" aria-hidden />}
         </DropdownMenuItem>
         <DropdownMenuSeparator />

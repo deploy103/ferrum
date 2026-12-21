@@ -6,6 +6,7 @@ import App from "./App.tsx"
 import "./index.css"
 import { AuthProvider } from "./lib/auth"
 import { ThemeProvider } from "./lib/theme"
+import { LocaleProvider } from "./lib/i18n"
 import { AppToaster } from "@/components/layout/AppToaster"
 import { ConfirmProvider } from "@/components/ui/confirm-dialog"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -33,15 +34,17 @@ createRoot(document.getElementById("root")!).render(
         {/* Theme sits inside AuthProvider: the preference is loaded from and
             saved to the signed-in user's account in the database. */}
         <ThemeProvider>
-          <ConfirmProvider>
-            <TooltipProvider delayDuration={300} skipDelayDuration={200}>
-              <BrowserRouter>
-                <App />
-              </BrowserRouter>
-            </TooltipProvider>
-          </ConfirmProvider>
-          <AppToaster />
-          <TipLayer />
+          <LocaleProvider>
+            <ConfirmProvider>
+              <TooltipProvider delayDuration={300} skipDelayDuration={200}>
+                <BrowserRouter>
+                  <App />
+                </BrowserRouter>
+              </TooltipProvider>
+            </ConfirmProvider>
+            <AppToaster />
+            <TipLayer />
+          </LocaleProvider>
         </ThemeProvider>
       </AuthProvider>
     </QueryClientProvider>

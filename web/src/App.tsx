@@ -6,7 +6,7 @@ import { AppShell } from "@/components/layout/AppShell"
 import { PageTransition } from "@/components/layout/PageTransition"
 import { ErrorBoundary } from "@/components/ui/error-boundary"
 import { CardSkeleton } from "@/components/ui/skeleton"
-import { api, onErrorCode } from "@/lib/api"
+import { api, onErrorCode, preferencesKey } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { pages } from "@/lib/routes"
 import { SetupPage } from "@/pages/SetupPage"
@@ -77,12 +77,12 @@ function RequireAdmin({ children }: { children: ReactNode }) {
 
 /** The "/" route: redirects to this account's configured landing page (or
  * the org-wide default) when it isn't Fleet Overview, otherwise just renders
- * it. Shares the ["auth","preferences"] query with ThemeProvider, so this
- * costs no extra request. */
+ * it. Shares the account preferences query with ThemeProvider. */
 function HomeRoute() {
+  const { user } = useAuth()
   const query = useQuery({
-    queryKey: ["auth", "preferences"],
-    queryFn: () => api.get<{ landingPage?: string }>("/auth/me/preferences"),
+    queryKey: preferencesKey(user?.id),
+    queryFn: ({ signal }) => api.get<{ landingPage?: string }>("/auth/me/preferences", { signal }),
     staleTime: 60_000,
   })
   const landing = query.data?.landingPage

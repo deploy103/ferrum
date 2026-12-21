@@ -97,14 +97,15 @@ export function formatRRDTooltip(unixSeconds: number): string {
 }
 
 /** Coarse relative time for "last checked 2m ago"-style status lines. */
-export function formatRelativeTime(iso: string): string {
+export function formatRelativeTime(iso: string, language: "en" | "ko" = "en"): string {
   const then = new Date(iso).getTime()
-  if (!Number.isFinite(then)) return "unknown"
+  const korean = language === "ko"
+  if (!Number.isFinite(then)) return korean ? "알 수 없음" : "unknown"
   const secs = Math.max(0, Math.floor((Date.now() - then) / 1000))
-  if (secs < 60) return `${secs}s ago`
-  if (secs < 3600) return `${Math.floor(secs / 60)}m ago`
-  if (secs < 86400) return `${Math.floor(secs / 3600)}h ago`
-  return `${Math.floor(secs / 86400)}d ago`
+  if (secs < 60) return `${secs}${korean ? "초 전" : "s ago"}`
+  if (secs < 3600) return `${Math.floor(secs / 60)}${korean ? "분 전" : "m ago"}`
+  if (secs < 86400) return `${Math.floor(secs / 3600)}${korean ? "시간 전" : "h ago"}`
+  return `${Math.floor(secs / 86400)}${korean ? "일 전" : "d ago"}`
 }
 
 /** Deep link to a guest: Inventory scoped to the guest's connection, with
@@ -224,4 +225,3 @@ export function dangerousExtraKeys(extra: Record<string, string> | undefined): s
   if (!extra) return []
   return Object.keys(extra).filter((k) => DANGEROUS_EXTRA_KEYS.has(k.toLowerCase()))
 }
-

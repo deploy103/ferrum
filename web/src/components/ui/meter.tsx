@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils"
 import { utilizationTone } from "@/lib/fleet"
+import { useLocale } from "@/lib/i18n"
 
 // Glow colors are derived from the actual live token (accent or status),
 // not a hardcoded rgba() snapshot of one look's default — a fixed rgba here
@@ -93,6 +94,7 @@ export function SplitMeter({
   formatValue?: (v: number) => string
   size?: keyof typeof sizeClass
 }) {
+  const { t } = useLocale()
   const fmt = formatValue ?? ((v: number) => String(v))
   return (
     <div>
@@ -116,7 +118,7 @@ export function SplitMeter({
               {total > 0 && <span className="text-[var(--text-faint)] tabular">{Math.round((s.value / total) * 100)}%</span>}
             </span>
           ))}
-        {total === 0 && <span>Nothing to show yet.</span>}
+        {total === 0 && <span>{t("Nothing to show yet.", "아직 표시할 데이터가 없습니다.")}</span>}
       </div>
     </div>
   )

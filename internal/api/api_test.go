@@ -301,7 +301,7 @@ func TestPreferencesPartialUpdate(t *testing.T) {
 	rec := e.get(t, "/api/v1/auth/me/preferences", cookie)
 	var prefs map[string]any
 	_ = json.NewDecoder(rec.Body).Decode(&prefs)
-	if prefs["theme"] != "system" || prefs["accent"] != "oxide" {
+	if prefs["theme"] != "system" || prefs["accent"] != "oxide" || prefs["language"] != "en" {
 		t.Fatalf("unexpected defaults: %+v", prefs)
 	}
 
@@ -346,6 +346,114 @@ func TestPreferencesPartialUpdate(t *testing.T) {
 	_ = json.NewDecoder(rec.Body).Decode(&prefs)
 	if prefs["activeDashboardId"] != "" {
 		t.Fatalf("active dashboard pointer not cleared after delete: %+v", prefs)
+	}
+}
+
+func TestPreferencesLanguage(t *testing.T) {
+	e := newTestEnv(t)
+	admin := e.loginAs(t, "admin", "admin@example.com", "correct horse battery", true)
+	if rec := e.do(t, http.MethodPost, "/api/v1/users/", map[string]any{
+		"username": "bob", "email": "bob@example.com", "password": "bob's own password",
+	}, admin); rec.Code != http.StatusCreated {
+		t.Fatalf("create bob = %d: %s", rec.Code, rec.Body.String())
+	}
+	bob := e.loginAs(t, "bob", "bob@example.com", "bob's own password", false)
+
+	const path = "/api/v1/auth/me/preferences"
+	expect := func(rec *httptest.ResponseRecorder, want map[string]any) {
+		t.Helper()
+		if rec.Code != http.StatusOK {
+			t.Fatalf("preferences = %d: %s", rec.Code, rec.Body.String())
+		}
+		got := decode[map[string]any](t, rec)
+		for key, value := range want {
+			if got[key] != value {
+				t.Errorf("preferences[%q] = %v, want %v", key, got[key], value)
+			}
+		}
+	}
+	expect(e.get(t, path, admin), map[string]any{"language": "en"})
+	expect(e.get(t, path, bob), map[string]any{"language": "en"})
+
+	rec := e.get(t, "/api/v1/dashboards/", admin)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list dashboards = %d: %s", rec.Code, rec.Body.String())
+	}
+	dashboards := decode[[]struct{ ID string }](t, rec)
+	if len(dashboards) != 1 || dashboards[0].ID == "" {
+		t.Fatalf("expected one seeded dashboard: %+v", dashboards)
+	}
+	wantAdmin := map[string]any{
+		"theme": "dark", "accent": "violet", "look": "proxmox", "activeDashboardId": dashboards[0].ID,
+		"notifyEmail": true, "landingPage": "/inventory", "density": "compact",
+	}
+	expect(e.do(t, http.MethodPut, path, wantAdmin, admin), wantAdmin)
+	wantAdmin["language"] = "ko"
+	expect(e.do(t, http.MethodPut, path, map[string]any{"language": "ko"}, admin), wantAdmin)
+	expect(e.get(t, path, admin), wantAdmin)
+	expect(e.get(t, path, bob), map[string]any{"language": "en"})
+
+	wantAdmin["theme"] = "light"
+	expect(e.do(t, http.MethodPut, path, map[string]any{"theme": "light"}, admin), wantAdmin)
+	expect(e.do(t, http.MethodPut, path, map[string]any{}, admin), wantAdmin)
+
+	for _, language := range []any{"fr", "ko-KR", "KO", " ko", "", nil, 1} {
+		rec := e.do(t, http.MethodPut, path, map[string]any{"language": language, "theme": "system"}, admin)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("set language %v (%T) = %d, want 400: %s", language, language, rec.Code, rec.Body.String())
+		}
+	}
+	expect(e.get(t, path, admin), wantAdmin)
+
+	// Bob's first write sets Korean; resetting the admin to English must not
+	// affect this separate account or clear the admin's other preferences.
+	expect(e.do(t, http.MethodPut, path, map[string]any{"language": "ko"}, bob), map[string]any{"language": "ko"})
+	wantAdmin["language"] = "en"
+	expect(e.do(t, http.MethodPut, path, map[string]any{"language": "en"}, admin), wantAdmin)
+	expect(e.get(t, path, admin), wantAdmin)
+	expect(e.get(t, path, e.loginAs(t, "bob", "bob@example.com", "bob's own password", false)), map[string]any{"language": "ko"})
+
+	// Explicit false and empty overrides still differ from omitted fields.
+	clear := map[string]any{"notifyEmail": false, "activeDashboardId": "", "landingPage": ""}
+	expect(e.do(t, http.MethodPut, path, clear, admin), clear)
+	expect(e.get(t, path, admin), map[string]any{
+		"notifyEmail": false, "activeDashboardId": "", "landingPage": "/", "language": "en",
+	})
+}
+
+func TestPreferencesConcurrentPartialUpdates(t *testing.T) {
+	e := newTestEnv(t)
+	cookie := e.loginAs(t, "admin", "admin@example.com", "correct horse battery", true)
+	const path = "/api/v1/auth/me/preferences"
+
+	// Exercise both first-write contention and changes to an existing row.
+	for i := 0; i < 8; i++ {
+		language, theme := "ko", "dark"
+		if i%2 == 1 {
+			language, theme = "en", "light"
+		}
+		start := make(chan struct{})
+		results := make(chan *httptest.ResponseRecorder, 2)
+		for _, patch := range []map[string]any{{"language": language}, {"theme": theme}} {
+			go func() {
+				<-start
+				results <- e.do(t, http.MethodPut, path, patch, cookie)
+			}()
+		}
+		close(start)
+		for range 2 {
+			if rec := <-results; rec.Code != http.StatusOK {
+				t.Errorf("concurrent PUT = %d: %s", rec.Code, rec.Body.String())
+			}
+		}
+		rec := e.get(t, path, cookie)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("preferences = %d: %s", rec.Code, rec.Body.String())
+		}
+		prefs := decode[map[string]any](t, rec)
+		if prefs["language"] != language || prefs["theme"] != theme {
+			t.Fatalf("concurrent partial updates clobbered each other: %+v, want language=%q and theme=%q", prefs, language, theme)
+		}
 	}
 }
 

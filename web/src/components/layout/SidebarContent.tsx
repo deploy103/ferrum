@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react"
 import { NavLink, useLocation } from "react-router-dom"
 import { cn } from "@/lib/utils"
 import { Hint } from "@/components/ui/tooltip"
+import { useLocale } from "@/lib/i18n"
 import { prefetchRoute } from "@/lib/routes"
 
 interface NavItemSpec {
@@ -29,6 +30,7 @@ export function SidebarContent({
   onNavigate?: () => void
 }) {
   const { pathname } = useLocation()
+  const { t } = useLocale()
   const navRef = useRef<HTMLElement>(null)
   // Which edges have more items scrolled out of view. On a laptop-height
   // window the last section (Administration) sits below the fold with
@@ -66,7 +68,7 @@ export function SidebarContent({
     <div className="relative flex min-h-0 flex-1 flex-col">
     {/* When collapsed the rail is exactly one icon wide: hide the scrollbar
         (wheel/scroll still work) so it can't push the icons off-center. */}
-    <nav ref={navRef} className={cn("flex-1 scroll-py-12 overflow-y-auto py-3", collapsed && "no-scrollbar")} aria-label="Main navigation">
+    <nav ref={navRef} className={cn("flex-1 scroll-py-12 overflow-y-auto py-3", collapsed && "no-scrollbar")} aria-label={t("Main navigation", "주 메뉴")}>
       {groups.map((group) => (
         <div key={group.label} className={cn("mb-4 px-2.5 last:mb-0", collapsed && "px-2")}>
           {/* Full-opacity muted text: at 70% these 10px labels fell to ~3.7:1 on the rail. */}

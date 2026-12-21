@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { AlertTriangle, Bell, Check, Copy, KeyRound, ShieldCheck, ShieldOff, UserRound } from "lucide-react"
+import { AlertTriangle, Bell, Check, Copy, KeyRound, Languages, ShieldCheck, ShieldOff, UserRound } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
 import { ApiKeysCard } from "@/components/profile/ApiKeysCard"
@@ -16,9 +16,50 @@ import { PageHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
-import { api, ApiError } from "@/lib/api"
+import { api, ApiError, preferencesKey } from "@/lib/api"
 import { useAuth } from "@/lib/auth"
 import { copyText } from "@/lib/clipboard"
+import { type Language, useLocale } from "@/lib/i18n"
+
+function LanguageCard() {
+  const { user } = useAuth()
+  const { language, loading, t } = useLocale()
+  const queryClient = useQueryClient()
+  const queryKey = preferencesKey(user?.id)
+  const save = useMutation({
+    mutationFn: (language: Language) => api.put<{ language: Language }>("/auth/me/preferences", { language }),
+    onSuccess: async (data) => {
+      await queryClient.cancelQueries({ queryKey })
+      queryClient.setQueryData<{ language: Language }>(queryKey, (old) =>
+        old ? { ...old, language: data.language } : data,
+      )
+    },
+  })
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <Languages className="h-4 w-4" /> {t("Language", "언어")}
+        </CardTitle>
+        <CardDescription>{t("Choose the language Ferrum uses for your account.", "내 계정에서 사용할 Ferrum 표시 언어를 선택하세요.")}</CardDescription>
+      </CardHeader>
+      <CardContent className="max-w-xs space-y-1.5">
+        <Label htmlFor="display-language">{t("Display language", "표시 언어")}</Label>
+        <Select value={language} disabled={loading || save.isPending} onValueChange={(value) => {
+          if (value === "en" || value === "ko") save.mutate(value)
+        }}>
+          <SelectTrigger id="display-language"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="en"><span lang="en">English</span></SelectItem>
+            <SelectItem value="ko"><span lang="ko">한국어</span></SelectItem>
+          </SelectContent>
+        </Select>
+        <FormError message={save.isError ? t("Could not save the language. Try again.", "언어 설정을 저장하지 못했습니다. 다시 시도하세요.") : null} />
+      </CardContent>
+    </Card>
+  )
+}
 
 interface PersonalPreferences {
   notifyEmail: boolean
@@ -54,22 +95,22 @@ const ADMIN_LANDING_PAGES = [
   { value: "/settings", label: "Settings" },
 ]
 
-/** Personal notification opt-in and landing page — shares the
- * ["auth","preferences"] query key with ThemeProvider/AppearanceCard, so
- * this costs no extra request beyond what the page already makes. */
+/** Personal notification opt-in and landing page share the account preferences query. */
 function PersonalPreferencesCard() {
+  const { user } = useAuth()
+  const { t } = useLocale()
   const query = useQuery({
-    queryKey: ["auth", "preferences"],
-    queryFn: () => api.get<PersonalPreferences>("/auth/me/preferences"),
+    queryKey: preferencesKey(user?.id),
+    queryFn: ({ signal }) => api.get<PersonalPreferences>("/auth/me/preferences", { signal }),
   })
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Bell className="h-4 w-4" /> Notifications &amp; navigation
+          <Bell className="h-4 w-4" /> {t("Notifications & navigation", "알림 및 탐색")}
         </CardTitle>
-        <CardDescription>Personal to your account — doesn't change anyone else's.</CardDescription>
+        <CardDescription>{t("Personal to your account — doesn't change anyone else's.", "내 계정에만 적용됩니다.")}</CardDescription>
       </CardHeader>
       <CardContent>
         {query.isLoading ? (
@@ -84,6 +125,7 @@ function PersonalPreferencesCard() {
 
 function PersonalPreferencesForm({ initial }: { initial: PersonalPreferences }) {
   const { user } = useAuth()
+  const { t } = useLocale()
   const queryClient = useQueryClient()
   const [form, setForm] = useState(initial)
 
@@ -92,8 +134,8 @@ function PersonalPreferencesForm({ initial }: { initial: PersonalPreferences }) 
     onSuccess: (data) => {
       // Saves instantly on every toggle — say so, or the change reaching the
       // server is invisible.
-      toast.success("Saved")
-      queryClient.setQueryData(["auth", "preferences"], (old: object | undefined) => ({ ...old, ...data }))
+      toast.success(t("Saved", "저장했습니다"))
+      queryClient.setQueryData(preferencesKey(user?.id), (old: object | undefined) => ({ ...old, notifyEmail: data.notifyEmail, landingPage: data.landingPage }))
     },
     onError: (err) => toast.error(err instanceof ApiError ? err.message : "Failed to save"),
   })
@@ -145,6 +187,7 @@ interface Enrollment {
 
 export function ProfilePage() {
   const { user, refresh } = useAuth()
+  const { t } = useLocale()
   const queryClient = useQueryClient()
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null)
   const [code, setCode] = useState("")
@@ -201,11 +244,12 @@ export function ProfilePage() {
     // controls together despite plenty of unused space beside it.
     <div className="space-y-4">
       <PageHeader
-        title="Profile & Security"
+        title={t("Profile & Security", "프로필 및 보안")}
         description={user ? `${user.username} · ${user.email}` : undefined}
         icon={UserRound}
       />
 
+      <LanguageCard />
       <AppearanceCard />
       <PersonalPreferencesCard />
 

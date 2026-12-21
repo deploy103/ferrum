@@ -4,6 +4,7 @@ import type { ReactNode } from "react"
 import { Link } from "react-router-dom"
 import { Button } from "@/components/ui/button"
 import { Hint } from "@/components/ui/tooltip"
+import { useLocale } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
 
 interface PageHeaderProps {
@@ -29,6 +30,8 @@ interface PageHeaderProps {
  * authenticated page starts with this so hierarchy, spacing and responsive
  * wrapping are decided once, not sixteen times. */
 export function PageHeader({ title, description, actions, icon: Icon, back, onRefresh, refreshing, className }: PageHeaderProps) {
+  const { t } = useLocale()
+  const refreshLabel = t("Refresh now", "지금 새로고침")
   return (
     <header className={cn("flex flex-wrap items-end justify-between gap-3 pb-2", className)}>
       <div className="min-w-0">
@@ -52,14 +55,14 @@ export function PageHeader({ title, description, actions, icon: Icon, back, onRe
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {onRefresh && (
-          <Hint label="Refresh now">
+          <Hint label={refreshLabel}>
             <Button
               size="icon-sm"
               variant="ghost"
               onClick={onRefresh}
               disabled={refreshing}
               aria-busy={refreshing || undefined}
-              aria-label="Refresh now"
+              aria-label={refreshLabel}
             >
               <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
             </Button>

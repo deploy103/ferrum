@@ -84,6 +84,10 @@ export const api = {
     request<T>(path, { ...init, method: "PUT", body: body !== undefined ? JSON.stringify(body) : undefined }),
   delete: <T>(path: string, init?: Omit<RequestInit, "method">) => request<T>(path, { ...init, method: "DELETE" }),
 }
+
+// Account-specific preferences must not be retained in the auth cache on logout.
+export const preferencesKey = (userId?: string) => ["preferences", userId] as const
+
 // --- Domain types (mirrors internal/auth, internal/pve, internal/api on the backend) ---
 
 export interface User {

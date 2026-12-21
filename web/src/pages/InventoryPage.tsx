@@ -45,11 +45,13 @@ import { CreateGuestDialog } from "@/components/inventory/CreateGuestDialog"
 import { GuestDetailDialog } from "@/components/inventory/GuestDetailDialog"
 import { api, ApiError, type ClusterResource, type ConnectionInventory } from "@/lib/api"
 import { buildConsoleUrl, openConsolePopup } from "@/lib/console"
+import { useLocale } from "@/lib/i18n"
 import { cn, formatBytes, formatPercent, formatUptime, guestDotStatus } from "@/lib/utils"
 
 const EXPANDED_KEY = "ferrum:inventory-expanded"
 
 export function InventoryPage() {
+  const { language, t } = useLocale()
   const queryClient = useQueryClient()
   const confirm = useConfirm()
   const location = useLocation()
@@ -149,28 +151,53 @@ export function InventoryPage() {
     new Set((data ?? []).flatMap((c) => c.resources ?? []).map((r) => r.pool).filter((p): p is string => !!p)),
   ).sort()
 
+  const onlineLabel = t("Online", "온라인")
+  const offlineLabel = t("Offline", "오프라인")
+  const unknownLabel = t("unknown", "알 수 없음")
+  const cancelLabel = t("Cancel", "취소")
+
+  function guestStatusLabel(status?: string) {
+    let label = status ?? unknownLabel
+    if (status === "running") label = t("running", "실행 중")
+    if (status === "stopped") label = t("stopped", "중지됨")
+    if (status === "paused") label = t("paused", "일시 정지됨")
+    return t(`Status: ${label}`, `상태: ${label}`)
+  }
+
+  function uptimeLabel(seconds: number) {
+    if (language === "en" || !seconds) return formatUptime(seconds)
+    const days = Math.floor(seconds / 86400)
+    const hours = Math.floor((seconds % 86400) / 3600)
+    const minutes = Math.floor((seconds % 3600) / 60)
+    if (days > 0) return `${days}일 ${hours}시간`
+    if (hours > 0) return `${hours}시간 ${minutes}분`
+    return `${minutes}분`
+  }
+
   // Hard stop and reset interrupt work without graceful shutdown — they ask
   // first. Graceful start/shutdown/suspend don't (matches PVE's own list UX).
   const powerAction = useMutation({
     mutationFn: ({ connId, guest, action }: { connId: string; guest: ClusterResource; action: string }) =>
       api.post(`/connections/${connId}/guests/${guest.type}/${guest.node}/${guest.vmid}/power/${action}`),
     onSuccess: () => {
-      toast.success("Action submitted")
+      toast.success(t("Action submitted", "작업을 요청했습니다"))
       queryClient.invalidateQueries({ queryKey: ["inventory"] })
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Action failed"),
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : t("Action failed", "작업에 실패했습니다")),
   })
 
   async function guestPower(connId: string, guest: ClusterResource, action: string) {
     if (action === "stop" || action === "reset") {
-      const verb = action === "stop" ? "hard-stop" : "hard-reset"
       const ok = await confirm({
-        title: `${verb.charAt(0).toUpperCase()}${verb.slice(1)} ${guest.name}?`,
+        title: action === "stop"
+          ? t(`Hard-stop ${guest.name}?`, `${guest.name} 게스트를 강제 종료할까요?`)
+          : t(`Hard-reset ${guest.name}?`, `${guest.name} 게스트를 강제 재시작할까요?`),
         description:
           action === "stop"
-            ? "The guest is killed immediately — unsaved data in the guest is lost. Use Shutdown for a clean stop."
-            : "The guest is reset like pressing the hardware reset button — everything not saved is lost.",
-        confirmLabel: `Hard-${action}`,
+            ? t("The guest is killed immediately — unsaved data in the guest is lost. Use Shutdown for a clean stop.", "게스트가 즉시 종료되며 저장하지 않은 데이터는 사라집니다. 안전하게 종료하려면 ‘종료’를 사용하세요.")
+            : t("The guest is reset like pressing the hardware reset button — everything not saved is lost.", "하드웨어 리셋 버튼을 누른 것처럼 게스트가 재시작되며 저장하지 않은 데이터는 모두 사라집니다."),
+        confirmLabel: action === "stop" ? t("Hard-stop", "강제 종료") : t("Hard-reset", "강제 재시작"),
+        cancelLabel,
       })
       if (!ok) return
     }
@@ -189,43 +216,45 @@ export function InventoryPage() {
       return { total: targets.length, failed }
     },
     onSuccess: ({ total, failed }) => {
-      if (failed === 0) toast.success(`${actionLabel(total)} submitted`)
-      else toast.error(`${failed} of ${total} actions failed`)
+      if (failed === 0) toast.success(actionsSubmitted(total))
+      else toast.error(t(`${failed} of ${total} actions failed`, `작업 ${total}건 중 ${failed}건이 실패했습니다`))
       queryClient.invalidateQueries({ queryKey: ["inventory"] })
       setSelected(new Map())
     },
-    onError: () => toast.error("Bulk action failed"),
+    onError: () => toast.error(t("Bulk action failed", "일괄 작업에 실패했습니다")),
   })
 
   // First 5 names + overflow count — enough to catch "wait, that's not who I
   // meant to select" without turning the confirm into a scrollable list.
   function selectedNameList() {
     const names = Array.from(selected.values()).map(({ guest }) => guest.name)
-    return names.length <= 5 ? names.join(", ") : `${names.slice(0, 5).join(", ")} and ${names.length - 5} more`
+    const firstNames = names.slice(0, 5).join(", ")
+    return names.length <= 5 ? firstNames : t(`${firstNames} and ${names.length - 5} more`, `${firstNames} 외 ${names.length - 5}개`)
   }
 
   async function bulkPower(action: string) {
     if (action === "stop" || action === "reset") {
       const ok = await confirm({
-        title: `Bulk ${action} ${selected.size} guests?`,
+        title: t(`Bulk ${action} ${selected.size} guests?`, `게스트 ${selected.size}개를 일괄 ${action === "stop" ? "강제 종료" : "강제 재시작"}할까요?`),
         description: (
           <>
             {action === "stop"
-              ? "Each selected guest is killed immediately — unsaved data inside the guests is lost."
-              : "Each selected guest is hard-reset, like pressing the hardware reset button."}
+              ? t("Each selected guest is killed immediately — unsaved data inside the guests is lost.", "선택한 게스트가 모두 즉시 종료되며 저장하지 않은 데이터는 사라집니다.")
+              : t("Each selected guest is hard-reset, like pressing the hardware reset button.", "하드웨어 리셋 버튼을 누른 것처럼 선택한 게스트가 모두 강제 재시작됩니다.")}
             <br />
             <span className="mt-1.5 block text-[var(--text-muted)]">{selectedNameList()}</span>
           </>
         ),
-        confirmLabel: action === "stop" ? "Hard-stop all" : "Hard-reset all",
+        confirmLabel: action === "stop" ? t("Hard-stop all", "모두 강제 종료") : t("Hard-reset all", "모두 강제 재시작"),
+        cancelLabel,
       })
       if (!ok) return
     }
     bulkPowerAction.mutate(action)
   }
 
-  function actionLabel(n: number) {
-    return `${n} action${n === 1 ? "" : "s"}`
+  function actionsSubmitted(n: number) {
+    return t(`${n} action${n === 1 ? "" : "s"} submitted`, `작업 ${n}건을 요청했습니다`)
   }
 
   // Migrating a mixed-connection selection to one node name doesn't make
@@ -250,21 +279,22 @@ export function InventoryPage() {
       return { total: targets.length, failed }
     },
     onSuccess: ({ total, failed }) => {
-      if (failed === 0) toast.success(`${actionLabel(total)} submitted`)
-      else toast.error(`${failed} of ${total} migrations failed`)
+      if (failed === 0) toast.success(actionsSubmitted(total))
+      else toast.error(t(`${failed} of ${total} migrations failed`, `마이그레이션 ${total}건 중 ${failed}건이 실패했습니다`))
       queryClient.invalidateQueries({ queryKey: ["inventory"] })
       setSelected(new Map())
       setMigrateTarget("")
     },
-    onError: () => toast.error("Bulk migration failed"),
+    onError: () => toast.error(t("Bulk migration failed", "일괄 마이그레이션에 실패했습니다")),
   })
 
   async function bulkMigrate() {
     if (!migrateTarget) return
     const ok = await confirm({
-      title: `Migrate ${selected.size} guests to ${migrateTarget}?`,
-      description: "Each guest already on the target node is skipped. Running guests migrate live; stopped guests migrate offline.",
-      confirmLabel: "Migrate all",
+      title: t(`Migrate ${selected.size} guests to ${migrateTarget}?`, `게스트 ${selected.size}개를 ${migrateTarget} 노드로 옮길까요?`),
+      description: t("Each guest already on the target node is skipped. Running guests migrate live; stopped guests migrate offline.", "대상 노드에 이미 있는 게스트는 건너뜁니다. 실행 중인 게스트는 실행 상태로, 중지된 게스트는 오프라인 상태로 옮깁니다."),
+      confirmLabel: t("Migrate all", "모두 마이그레이션"),
+      cancelLabel,
     })
     if (!ok) return
     setMigrateDialogOpen(false)
@@ -277,7 +307,7 @@ export function InventoryPage() {
   const openConsole = useMutation({
     mutationFn: async ({ connId, guest }: { connId: string; guest: ClusterResource }) =>
       api.post<{ wsPath: string; password?: string }>(`/connections/${connId}/guests/${guest.type}/${guest.node}/${guest.vmid}/console`),
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Failed to open console"),
+    onError: (err) => toast.error(err instanceof ApiError ? err.message : t("Failed to open console", "콘솔을 열 수 없습니다")),
   })
   function handleOpenConsole(connId: string, guest: ClusterResource) {
     openConsolePopup(buildConsoleUrl(connId, guest), "width=1024,height=768", () => openConsole.mutateAsync({ connId, guest }))
@@ -382,8 +412,8 @@ export function InventoryPage() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Inventory"
-        description="Nodes, VMs, and containers across every connection."
+        title={t("Inventory", "인벤토리")}
+        description={t("Nodes, VMs, and containers across every connection.", "모든 연결의 노드, 가상 머신, 컨테이너를 확인합니다.")}
         icon={Server}
         onRefresh={() => void queryClient.invalidateQueries({ queryKey: ["inventory"] })}
         refreshing={isRefetching}
@@ -396,30 +426,30 @@ export function InventoryPage() {
         <ListSearch
           value={search}
           onChange={setSearch}
-          placeholder="Search guests by name or VMID..."
+          placeholder={t("Search guests by name or VMID...", "게스트 이름 또는 VMID로 검색...")}
           containerClassName="w-full sm:max-w-xs"
         />
         <MultiSelect
           options={[
-            { value: "running", label: "Running" },
-            { value: "stopped", label: "Stopped" },
-            { value: "paused", label: "Paused" },
+            { value: "running", label: t("Running", "실행 중") },
+            { value: "stopped", label: t("Stopped", "중지됨") },
+            { value: "paused", label: t("Paused", "일시 정지됨") },
           ]}
           selected={statusTypes}
           onChange={setStatusTypes}
-          allLabel="All statuses"
-          label="Filter by status"
+          allLabel={t("All statuses", "모든 상태")}
+          label={t("Filter by status", "상태로 필터링")}
           className="w-40"
         />
         <MultiSelect
           options={[
-            { value: "qemu", label: "VMs" },
-            { value: "lxc", label: "Containers" },
+            { value: "qemu", label: t("VMs", "가상 머신") },
+            { value: "lxc", label: t("Containers", "컨테이너") },
           ]}
           selected={guestTypes}
           onChange={setGuestTypes}
-          allLabel="VMs & Containers"
-          label="Filter by type"
+          allLabel={t("VMs & Containers", "VM 및 컨테이너")}
+          label={t("Filter by type", "유형으로 필터링")}
           className="w-44"
         />
         {pools.length > 0 && (
@@ -427,8 +457,8 @@ export function InventoryPage() {
             options={pools.map((p) => ({ value: p, label: p }))}
             selected={poolFilter}
             onChange={setPoolFilter}
-            allLabel="All pools"
-            label="Filter by pool"
+            allLabel={t("All pools", "모든 풀")}
+            label={t("Filter by pool", "풀로 필터링")}
             className="w-40"
           />
         )}
@@ -440,48 +470,53 @@ export function InventoryPage() {
               setSearchParams(next, { replace: true })
             }}
             className="flex h-8 items-center gap-1.5 rounded-md border border-[color-mix(in_oklab,var(--color-brand-500)_40%,var(--border))] bg-[color-mix(in_oklab,var(--color-brand-500)_10%,var(--bg-surface))] px-2.5 text-xs font-medium text-brand-600 dark:text-brand-400"
-            aria-label={`Show only ${scopedConn.name} — click to clear`}
+            aria-label={t(`Show only ${scopedConn.name} — click to clear`, `${scopedConn.name}만 표시 중 — 선택하여 필터 해제`)}
           >
             <Server className="h-3 w-3" /> {scopedConn.name} <X className="h-3 w-3" aria-hidden />
           </button>
         )}
         <p className="ml-auto text-xs text-[var(--text-faint)] tabular" aria-live="polite">
           {isLoading
-            ? "Loading…"
-            : `${allGuests.length} guest${allGuests.length === 1 ? "" : "s"} on ${connections.length} connection${connections.length === 1 ? "" : "s"}`}
+            ? t("Loading…", "불러오는 중…")
+            : t(
+                `${allGuests.length} guest${allGuests.length === 1 ? "" : "s"} on ${connections.length} connection${connections.length === 1 ? "" : "s"}`,
+                `연결 ${connections.length}개에 게스트 ${allGuests.length}개`,
+              )}
         </p>
       </div>
 
       {selected.size > 0 && (
         <div className="flex flex-wrap items-center gap-2.5 rounded-lg border border-[color-mix(in_oklab,var(--color-brand-500)_35%,var(--border))] bg-[color-mix(in_oklab,var(--color-brand-500)_8%,var(--bg-surface))] px-4 py-2.5">
-          <span className="text-sm font-semibold text-brand-600 dark:text-brand-400">{selected.size} selected</span>
+          <span className="text-sm font-semibold text-brand-600 dark:text-brand-400">{t(`${selected.size} selected`, `${selected.size}개 선택됨`)}</span>
           <Button size="sm" variant="secondary" disabled={bulkPowerAction.isPending} onClick={() => bulkPower("start")}>
-            <Play className="h-3.5 w-3.5" /> Start
+            <Play className="h-3.5 w-3.5" /> {t("Start", "시작")}
           </Button>
           <Button size="sm" variant="secondary" disabled={bulkPowerAction.isPending} onClick={() => bulkPower("shutdown")}>
-            <Power className="h-3.5 w-3.5" /> Shutdown
+            <Power className="h-3.5 w-3.5" /> {t("Shutdown", "종료")}
           </Button>
           <Button size="sm" variant="secondary" disabled={bulkPowerAction.isPending} onClick={() => bulkPower("reset")}>
-            <RotateCcw className="h-3.5 w-3.5" /> Reset
+            <RotateCcw className="h-3.5 w-3.5" /> {t("Reset", "강제 재시작")}
           </Button>
-          <Hint label={bulkMigrateConnId ? "Move every selected guest to one node" : "Select guests from a single connection to migrate them together"}>
+          <Hint label={bulkMigrateConnId
+            ? t("Move every selected guest to one node", "선택한 게스트를 모두 같은 노드로 이동")
+            : t("Select guests from a single connection to migrate them together", "같은 연결의 게스트만 선택해야 함께 마이그레이션할 수 있습니다")}>
             <span>
               <Button size="sm" variant="secondary" disabled={!bulkMigrateConnId || bulkMigrateAction.isPending} onClick={() => setMigrateDialogOpen(true)}>
-                <Workflow className="h-3.5 w-3.5" /> Migrate
+                <Workflow className="h-3.5 w-3.5" /> {t("Migrate", "마이그레이션")}
               </Button>
             </span>
           </Hint>
           {(bulkPowerAction.isPending || bulkMigrateAction.isPending) && <Loader2 className="h-4 w-4 animate-spin text-[var(--text-muted)]" />}
           <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected(new Map())}>
-            <X className="h-3.5 w-3.5" /> Clear
+            <X className="h-3.5 w-3.5" /> {t("Clear", "선택 해제")}
           </Button>
         </div>
       )}
 
       {isError && (
         <ErrorState
-          title="Couldn't load your inventory"
-          message="Guests and nodes could not be fetched. Check your connections and try again."
+          title={t("Couldn't load your inventory", "인벤토리를 불러올 수 없습니다")}
+          message={t("Guests and nodes could not be fetched. Check your connections and try again.", "게스트와 노드 정보를 가져오지 못했습니다. 연결을 확인한 후 다시 시도하세요.")}
           onRetry={refetch}
         />
       )}
@@ -497,12 +532,12 @@ export function InventoryPage() {
       {!isError && !isLoading && connections.length === 0 && (
         <EmptyState
           icon={Server}
-          title="No connections configured yet"
-          description="Add a Proxmox host or cluster to start managing your fleet from here."
+          title={t("No connections configured yet", "아직 등록된 연결이 없습니다")}
+          description={t("Add a Proxmox host or cluster to start managing your fleet from here.", "Proxmox 호스트나 클러스터를 추가하면 여기에서 관리할 수 있습니다.")}
           action={
             <Link to="/connections">
               <Button>
-                <Plus className="h-4 w-4" /> Add connection
+                <Plus className="h-4 w-4" /> {t("Add connection", "연결 추가")}
               </Button>
             </Link>
           }
@@ -533,22 +568,25 @@ export function InventoryPage() {
                   {/* Secondary on phones: the fixed-width count used to win the
                       space fight and squeeze the connection name to nothing. */}
                   <span className="hidden shrink-0 text-xs text-[var(--text-faint)] tabular sm:inline">
-                    {nodes.length} node{nodes.length === 1 ? "" : "s"} · {connGuestCount} guest{connGuestCount === 1 ? "" : "s"}
+                    {t(
+                      `${nodes.length} node${nodes.length === 1 ? "" : "s"} · ${connGuestCount} guest${connGuestCount === 1 ? "" : "s"}`,
+                      `노드 ${nodes.length}개 · 게스트 ${connGuestCount}개`,
+                    )}
                   </span>
                 </button>
-                <span className="flex shrink-0 items-center gap-1.5 text-xs" data-tip={conn.online ? "Online" : conn.error ?? "Offline"}>
+                <span className="flex shrink-0 items-center gap-1.5 text-xs" data-tip={conn.online ? onlineLabel : conn.error ?? offlineLabel}>
                   <StatusDot status={conn.online ? "ok" : "error"} />
-                  {conn.online && <span className="sr-only">Online</span>}
-                  {!conn.online && <span className="max-w-48 truncate text-[var(--status-error)]">{conn.error ?? "Offline"}</span>}
+                  {conn.online && <span className="sr-only">{onlineLabel}</span>}
+                  {!conn.online && <span className="max-w-48 truncate text-[var(--status-error)]">{conn.error ?? offlineLabel}</span>}
                 </span>
                 {conn.online && (
                   <Button
                     size="sm"
                     variant="secondary"
                     onClick={() => setCreateDialogConn({ connId: conn.connectionId, nodes })}
-                    aria-label={`Create guest on ${conn.name}`}
+                    aria-label={t(`Create guest on ${conn.name}`, `${conn.name}에 게스트 만들기`)}
                   >
-                    <Plus className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Create guest</span>
+                    <Plus className="h-3.5 w-3.5" /> <span className="hidden sm:inline">{t("Create guest", "게스트 만들기")}</span>
                   </Button>
                 )}
               </div>
@@ -561,6 +599,11 @@ export function InventoryPage() {
                     const nodeExpanded = (expanded?.has(nodeKey) ?? false) || (filtersActive && guests.length > 0)
                     const guestsCapped = !filtersActive && !revealedNodes.has(nodeKey) && guests.length > GUEST_RENDER_CAP
                     const visibleGuests = guestsCapped ? guests.slice(0, GUEST_RENDER_CAP) : guests
+                    const nodeStatusLabel = node.status === "online"
+                      ? t("Node online", "노드 온라인")
+                      : node.status === "offline"
+                        ? t("Node offline", "노드 오프라인")
+                        : t(`Node status: ${node.status ?? unknownLabel}`, `노드 상태: ${node.status ?? unknownLabel}`)
                     return (
                       <div key={nodeKey}>
                         <div className="inv-row flex w-full flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-2 py-1.5 hover:bg-[var(--bg-surface-hover)]">
@@ -573,7 +616,7 @@ export function InventoryPage() {
                               onClick={() => toggle(nodeKey)}
                               className="flex shrink-0 items-center gap-2 rounded-sm"
                               aria-expanded={nodeExpanded}
-                              aria-label={`${nodeExpanded ? "Collapse" : "Expand"} ${node.node}`}
+                              aria-label={nodeExpanded ? t(`Collapse ${node.node}`, `${node.node} 접기`) : t(`Expand ${node.node}`, `${node.node} 펼치기`)}
                             >
                               <ChevronRight
                                 className={cn("h-3.5 w-3.5 shrink-0 transition-transform", nodeExpanded && "rotate-90")}
@@ -583,15 +626,15 @@ export function InventoryPage() {
                             <Link
                               to={`/nodes/${conn.connectionId}/${node.node}`}
                               className="min-w-0 truncate text-sm font-medium underline-offset-2 hover:underline"
-                              data-tip={`Open ${node.node}`}
+                              data-tip={t(`Open ${node.node}`, `${node.node} 열기`)}
                             >
                               {node.node}
                             </Link>
                             <span
                               className="flex shrink-0 items-center"
                               role="img"
-                              aria-label={node.status === "online" ? "Node online" : node.status === "offline" ? "Node offline" : `Node status: ${node.status ?? "unknown"}`}
-                              data-tip={node.status === "online" ? "Node online" : node.status === "offline" ? "Node offline" : `Node status: ${node.status ?? "unknown"}`}
+                              aria-label={nodeStatusLabel}
+                              data-tip={nodeStatusLabel}
                             >
                               <StatusDot status={node.status === "online" ? "ok" : node.status === "offline" ? "error" : "warn"} />
                             </span>
@@ -601,15 +644,15 @@ export function InventoryPage() {
                               the name rather than crushing it to a sliver. */}
                           <span className="flex basis-full shrink-0 flex-wrap gap-3 pl-7 text-xs text-[var(--text-muted)] tabular sm:basis-auto sm:pl-0">
                             <span>CPU {formatPercent(node.cpu ?? 0)}</span>
-                            <span>Mem {formatBytes(node.mem ?? 0)} / {formatBytes(node.maxmem ?? 0)}</span>
-                            <span>{formatUptime(node.uptime ?? 0)}</span>
+                            <span>{t("Mem", "메모리")} {formatBytes(node.mem ?? 0)} / {formatBytes(node.maxmem ?? 0)}</span>
+                            <span>{uptimeLabel(node.uptime ?? 0)}</span>
                           </span>
                         </div>
 
                         {nodeExpanded && (
                           <div className="ml-8 space-y-0.5 border-l border-[var(--border)] pl-3">
                             {guests.length === 0 && (
-                              <p className="py-1 text-xs text-[var(--text-muted)]">No guests on this node.</p>
+                              <p className="py-1 text-xs text-[var(--text-muted)]">{t("No guests on this node.", "이 노드에 게스트가 없습니다.")}</p>
                             )}
                             {visibleGuests.map((guest) => (
                               <div
@@ -626,7 +669,7 @@ export function InventoryPage() {
                                 <Checkbox
                                   checked={selected.has(`${conn.connectionId}:${guest.id}`)}
                                   onCheckedChange={() => toggleSelected(conn.connectionId, guest)}
-                                  aria-label={`Select ${guest.name}`}
+                                  aria-label={t(`Select ${guest.name}`, `${guest.name} 선택`)}
                                 />
                                 <div className="flex min-w-0 flex-1 basis-40 items-center gap-2">
                                   {/* Status leads the row: a dot, not a text chip —
@@ -635,8 +678,8 @@ export function InventoryPage() {
                                   <span
                                     className="flex shrink-0 items-center"
                                     role="img"
-                                    aria-label={`Status: ${guest.status ?? "unknown"}`}
-                                    data-tip={`Status: ${guest.status ?? "unknown"}`}
+                                    aria-label={guestStatusLabel(guest.status)}
+                                    data-tip={guestStatusLabel(guest.status)}
                                   >
                                     <StatusDot status={guestDotStatus(guest.status)} />
                                   </span>
@@ -660,7 +703,7 @@ export function InventoryPage() {
                                     const shown = tags.slice(0, 3)
                                     const overflow = tags.length - shown.length
                                     return (
-                                      <span role="group" className="flex flex-wrap items-center gap-1" aria-label={`Tags: ${tags.join(", ")}`}>
+                                      <span role="group" className="flex flex-wrap items-center gap-1" aria-label={t(`Tags: ${tags.join(", ")}`, `태그: ${tags.join(", ")}`)}>
                                         {shown.map((t) => (
                                           <Badge key={t} variant="outline" aria-hidden>{t}</Badge>
                                         ))}
@@ -672,11 +715,11 @@ export function InventoryPage() {
                                 {guest.status === "running" && (
                                   <span className="hidden shrink-0 items-center gap-3 text-xs text-[var(--text-muted)] tabular md:flex">
                                     <span>CPU {formatPercent(guest.cpu ?? 0)}</span>
-                                    <span>Mem {formatBytes(guest.mem ?? 0)} / {formatBytes(guest.maxmem ?? 0)}</span>
+                                    <span>{t("Mem", "메모리")} {formatBytes(guest.mem ?? 0)} / {formatBytes(guest.maxmem ?? 0)}</span>
                                     {(guest.maxdisk ?? 0) > 0 && (
-                                      <span className="hidden xl:inline">Disk {formatBytes(guest.disk ?? 0)} / {formatBytes(guest.maxdisk ?? 0)}</span>
+                                      <span className="hidden xl:inline">{t("Disk", "디스크")} {formatBytes(guest.disk ?? 0)} / {formatBytes(guest.maxdisk ?? 0)}</span>
                                     )}
-                                    <span className="hidden xl:inline">{formatUptime(guest.uptime ?? 0)}</span>
+                                    <span className="hidden xl:inline">{uptimeLabel(guest.uptime ?? 0)}</span>
                                   </span>
                                 )}
                                 <span className="ml-auto flex shrink-0 items-center gap-1">
@@ -684,11 +727,11 @@ export function InventoryPage() {
                                       Running guests only; a stopped VM/container
                                       has nothing to attach to. */}
                                   {guest.status === "running" && (
-                                    <Hint label="Open console">
+                                    <Hint label={t("Open console", "콘솔 열기")}>
                                       <Button
                                         size="icon-sm"
                                         variant="ghost"
-                                        aria-label={`Open console for ${guest.name}`}
+                                        aria-label={t(`Open console for ${guest.name}`, `${guest.name} 콘솔 열기`)}
                                         disabled={openConsole.isPending}
                                         onClick={() => handleOpenConsole(conn.connectionId, guest)}
                                       >
@@ -697,12 +740,12 @@ export function InventoryPage() {
                                     </Hint>
                                   )}
                                   <DropdownMenu>
-                                    <Hint label="Power & console">
+                                    <Hint label={t("Power & console", "전원 및 콘솔")}>
                                       <DropdownMenuTrigger asChild>
                                         <Button
                                           size="icon-sm"
                                           variant="ghost"
-                                          aria-label={`Actions for ${guest.name}`}
+                                          aria-label={t(`Actions for ${guest.name}`, `${guest.name} 작업 메뉴`)}
                                           disabled={powerAction.isPending}
                                         >
                                           <Power className="h-3.5 w-3.5" />
@@ -714,31 +757,31 @@ export function InventoryPage() {
                                       <DropdownMenuSeparator />
                                       {guest.status !== "running" ? (
                                         <DropdownMenuItem onSelect={() => guestPower(conn.connectionId, guest, "start")}>
-                                          <Play className="h-3.5 w-3.5 text-[var(--status-ok)]" /> Start
+                                          <Play className="h-3.5 w-3.5 text-[var(--status-ok)]" /> {t("Start", "시작")}
                                         </DropdownMenuItem>
                                       ) : (
                                         <>
                                           <DropdownMenuItem onSelect={() => handleOpenConsole(conn.connectionId, guest)}>
-                                            <SquareTerminal className="h-3.5 w-3.5 text-[var(--text-muted)]" /> Console
+                                            <SquareTerminal className="h-3.5 w-3.5 text-[var(--text-muted)]" /> {t("Console", "콘솔")}
                                           </DropdownMenuItem>
                                           <DropdownMenuSeparator />
                                           <DropdownMenuItem onSelect={() => guestPower(conn.connectionId, guest, "suspend")}>
-                                            <Pause className="h-3.5 w-3.5 text-[var(--text-muted)]" /> Suspend
+                                            <Pause className="h-3.5 w-3.5 text-[var(--text-muted)]" /> {t("Suspend", "일시 정지")}
                                           </DropdownMenuItem>
                                           <DropdownMenuItem onSelect={() => guestPower(conn.connectionId, guest, "reboot")}>
-                                            <RefreshCw className="h-3.5 w-3.5 text-[var(--text-muted)]" /> Reboot
+                                            <RefreshCw className="h-3.5 w-3.5 text-[var(--text-muted)]" /> {t("Reboot", "재부팅")}
                                           </DropdownMenuItem>
                                           <DropdownMenuItem onSelect={() => guestPower(conn.connectionId, guest, "shutdown")}>
-                                            <Power className="h-3.5 w-3.5 text-[var(--status-warn)]" /> Shutdown
+                                            <Power className="h-3.5 w-3.5 text-[var(--status-warn)]" /> {t("Shutdown", "종료")}
                                           </DropdownMenuItem>
                                           <DropdownMenuItem onSelect={() => guestPower(conn.connectionId, guest, "reset")}>
-                                            <RotateCcw className="h-3.5 w-3.5 text-[var(--status-warn)]" /> Reset
+                                            <RotateCcw className="h-3.5 w-3.5 text-[var(--status-warn)]" /> {t("Reset", "강제 재시작")}
                                           </DropdownMenuItem>
                                           <DropdownMenuItem
                                             onSelect={() => guestPower(conn.connectionId, guest, "stop")}
                                             className="text-[var(--status-error)] data-[highlighted]:bg-[color-mix(in_oklab,var(--status-error)_10%,transparent)]"
                                           >
-                                            <X className="h-3.5 w-3.5" /> Hard stop
+                                            <X className="h-3.5 w-3.5" /> {t("Hard stop", "강제 종료")}
                                           </DropdownMenuItem>
                                         </>
                                       )}
@@ -752,7 +795,7 @@ export function InventoryPage() {
                                 className="w-full rounded-md py-1.5 text-center text-xs text-[var(--text-muted)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text)]"
                                 onClick={() => setRevealedNodes((s) => new Set(s).add(nodeKey))}
                               >
-                                Show all {guests.length} guests (search above narrows this list too)
+                                {t(`Show all ${guests.length} guests (search above narrows this list too)`, `게스트 ${guests.length}개 모두 보기 (위 검색창으로 이 목록도 필터링할 수 있습니다)`)}
                               </button>
                             )}
                           </div>
@@ -785,22 +828,23 @@ export function InventoryPage() {
       <Dialog open={migrateDialogOpen} onOpenChange={setMigrateDialogOpen}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Migrate {selected.size} guests</DialogTitle>
-            <DialogDescription>Every selected guest moves to the node you pick — one already there is left alone.</DialogDescription>
+            <DialogTitle>{t(`Migrate ${selected.size} guests`, `게스트 ${selected.size}개 마이그레이션`)}</DialogTitle>
+            <DialogDescription>{t("Every selected guest moves to the node you pick — one already there is left alone.", "선택한 게스트를 지정한 노드로 옮깁니다. 해당 노드에 이미 있는 게스트는 그대로 유지합니다.")}</DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
-            <Label>Target node</Label>
+            <Label>{t("Target node", "대상 노드")}</Label>
             <Combobox
               value={migrateTarget}
               onChange={setMigrateTarget}
-              placeholder="Select a node..."
-              searchPlaceholder="Search nodes..."
+              placeholder={t("Select a node...", "노드 선택...")}
+              searchPlaceholder={t("Search nodes...", "노드 검색...")}
+              emptyText={t("No matches.", "검색 결과가 없습니다.")}
               options={bulkMigrateNodes.map((n) => ({ value: n.node!, label: n.node! }))}
             />
           </div>
           <DialogFooter>
             <Button disabled={!migrateTarget || bulkMigrateAction.isPending} onClick={() => void bulkMigrate()}>
-              Migrate
+              {t("Migrate", "마이그레이션")}
             </Button>
           </DialogFooter>
         </DialogContent>
